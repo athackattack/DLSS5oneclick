@@ -6,14 +6,27 @@ fn main() {
         // Without them the window can land on the integrated part, and on one
         // machine that meant the GUI died inside AMD's OpenGL driver before
         // main() ran -- no window, no log, nothing to report (#32, #23).
-        println!("cargo:rustc-link-arg-bins=/EXPORT:NvOptimusEnablement,DATA");
-        println!("cargo:rustc-link-arg-bins=/EXPORT:AmdPowerXpressRequestHighPerformance,DATA");
+        // MSVC takes /EXPORT; the GNU linker used for a Linux cross-build does not.
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            // GNU ld has no /EXPORT. A .def file names just these two symbols.
+            let def = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap())
+                .join("gpu-exports.def");
+            std::fs::write(
+                &def,
+                "EXPORTS\nNvOptimusEnablement DATA\nAmdPowerXpressRequestHighPerformance DATA\n",
+            )
+            .expect("write gpu export def");
+            println!("cargo:rustc-link-arg-bins={}", def.display());
+        } else {
+            println!("cargo:rustc-link-arg-bins=/EXPORT:NvOptimusEnablement,DATA");
+            println!("cargo:rustc-link-arg-bins=/EXPORT:AmdPowerXpressRequestHighPerformance,DATA");
+        }
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icon.ico");
         res.set("ProductName", "DLSS5oneclick");
         res.set(
             "FileDescription",
-            "One-click DLSS 5 setup for games without DLSS",
+            "One-click ReShade + RenoDX DLSS 5 setup",
         );
         if let Err(e) = res.compile() {
             println!("cargo:warning=winresource failed: {e}");

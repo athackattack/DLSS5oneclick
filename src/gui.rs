@@ -160,6 +160,7 @@ const KOFI_RED: Color32 = Color32::from_rgb(0xff, 0x5e, 0x5b);
 enum Page {
     Games,
     Setup,
+    #[allow(dead_code)]
     Settings,
     About,
 }
@@ -692,10 +693,11 @@ impl App {
 
     fn start_with(&mut self, remove: Option<bool>, forced: Option<(setup::Setup, bool)>) {
         let Some(exe) = self.exe() else { return };
-        let mut engine = self.engine;
+        let mut engine = Engine::ReShade;
         let st = self.status.as_ref().and_then(|r| r.as_ref().ok()).cloned();
-        let mut with_renodx = self.renodx_on;
-        let mut upstream = self.upstream_on;
+        let mut with_renodx = false;
+        let mut upstream = false;
+        self.consumer = installer::Consumer::Dlss5;
         // Advanced closed: the picker's setup. Open: what the controls say.
         let mut switch_engine = false;
         std::env::set_var(
@@ -2727,7 +2729,7 @@ fn about_page(ui: &mut egui::Ui) {
         RichText::new(concat!(
             "DLSS5oneclick v",
             env!("CARGO_PKG_VERSION"),
-            " — one click for the leaked DLSS 5 neural-rendering build in any DX11/DX12 game."
+            " — ReShade + the RenoDX DLSS 5 add-on for DX11/DX12 games that already have DLSS. Fork of faisalkindi/DLSS5oneclick."
         ))
         .font(t::plex(12.5))
         .color(t::TEXT_SOFT),
@@ -2741,14 +2743,6 @@ fn about_page(ui: &mut egui::Ui) {
             "https://github.com/clshortfuse/renodx",
         ),
         (
-            "jlrouzies-fr — DLSS5-Feeder",
-            "https://github.com/jlrouzies-fr/DLSS5-Feeder",
-        ),
-        (
-            "umar-afzaal — LumeniteFX",
-            "https://github.com/umar-afzaal/LumeniteFX",
-        ),
-        (
             "RankFTW — rhi-repo (DLSS 5 add-on and NVIDIA runtimes)",
             "https://github.com/RankFTW/rhi-repo",
         ),
@@ -2757,16 +2751,16 @@ fn about_page(ui: &mut egui::Ui) {
             "https://github.com/NIGos/dlss5-bridge",
         ),
         (
-            "Dagherbou — OptiScaler_DLSSNR",
-            "https://github.com/Dagherbou/OptiScaler_DLSSNR",
-        ),
-        (
             "praydog — REFramework",
             "https://github.com/praydog/REFramework",
         ),
         (
-            "Source, issues and releases",
+            "faisalkindi — original DLSS5oneclick",
             "https://github.com/faisalkindi/DLSS5oneclick",
+        ),
+        (
+            "This fork",
+            "https://github.com/athackattack/DLSS5oneclick",
         ),
     ] {
         ui.hyperlink_to(
@@ -2866,7 +2860,6 @@ impl eframe::App for App {
                     for (page, label, enabled) in [
                         (Page::Games, "Games", true),
                         (Page::Setup, "Setup", setup_enabled),
-                        (Page::Settings, "Settings", true),
                         (Page::About, "About", true),
                     ] {
                         let active = self.page == page;
@@ -3247,6 +3240,12 @@ impl eframe::App for App {
                 // narrower — the scroll area is what makes the rest reachable (#64).
                 ui.set_max_width(860.0);
                 ui.set_min_width(720.0);
+                // This fork has one setup. Advanced engine picks stay closed.
+                self.advanced = false;
+                self.engine = Engine::ReShade;
+                self.consumer = installer::Consumer::Dlss5;
+                self.upstream_on = false;
+                self.renodx_on = false;
 
                 // ── path row ──────────────────────────────────────
                 ui.horizontal(|ui| {
@@ -3332,34 +3331,19 @@ impl eframe::App for App {
                                     .font(t::plex(12.0))
                                     .color(t::TEXT_DIM),
                             );
-                            // Path: what was detected, overridable — a stray nvngx_dlss.dll
-                            // reads as native DLSS, and #19 wanted a switch.
-                            let mut choice = game::mode_override();
-                            let name = |m: Option<game::Mode>| match m {
-                                None => match s.mode_detected {
-                                    game::Mode::Native => {
-                                        "Auto: native DLSS · renodx hooks game (Feeder Optimize N/A)"
-                                    }
-                                    game::Mode::Feeder => "Auto: no DLSS · Feeder path + Optimize",
-                                },
-                                Some(game::Mode::Native) => {
-                                    "Force native DLSS (Feeder Optimize N/A)"
-                                }
-                                Some(game::Mode::Feeder) => "Force no-DLSS (Feeder + Optimize)",
+                            let dlss_line = match s.mode {
+                                game::Mode::Native => "DLSS found",
+                                game::Mode::Feeder => "no DLSS of its own",
                             };
-                            let before = choice;
-                            egui::ComboBox::from_id_salt("mode_pick")
-                                .selected_text(RichText::new(name(choice)).font(t::plex(12.0)).color(t::TEXT_SOFT))
-                                .show_ui(ui, |ui| {
-                                    for m in [None, Some(game::Mode::Feeder), Some(game::Mode::Native)] {
-                                        ui.selectable_value(&mut choice, m, name(m));
-                                    }
-                                });
-                            if choice != before && !self.running {
-                                game::set_mode_override(choice);
-                                self.save_overrides();
-                                self.inspect_resolved();
-                            }
+                            ui.label(
+                                RichText::new(dlss_line)
+                                    .font(t::plex(12.0))
+                                    .color(if s.mode == game::Mode::Native {
+                                        t::TEXT_SOFT
+                                    } else {
+                                        t::WARN
+                                    }),
+                            );
                             // API: same idea. Unknown is assumed DX12, and a
                             // DX11 game read that way never gets the bridge.
                             let mut api = game::api_override();
@@ -3394,6 +3378,13 @@ impl eframe::App for App {
                 for p in &problems {
                     ui.label(
                         RichText::new(text::tidy(p))
+                            .font(t::plex(12.0))
+                            .color(t::DANGER),
+                    );
+                }
+                if let Some(why) = ok_status.as_ref().and_then(setup::unsupported_reason) {
+                    ui.label(
+                        RichText::new(text::tidy(&why))
                             .font(t::plex(12.0))
                             .color(t::DANGER),
                     );
@@ -3566,6 +3557,8 @@ impl eframe::App for App {
                             }
                         }
                         let hand = setup::hand_chosen(g);
+                        // Advanced engine picks are not offered in this fork.
+                        if false {
                         // A real button in text the app's font can draw: the
                         // arrow glyphs came out as empty boxes, and a frameless
                         // grey label did not read as clickable.
@@ -3595,6 +3588,7 @@ impl eframe::App for App {
                                 self.load_game_options();
                                 self.sync_setup(false);
                             }
+                        }
                         }
                     });
                 }
@@ -4371,6 +4365,8 @@ impl eframe::App for App {
                 }
 
                 // ── RenoDX HDR mod ────────────────────────────────
+                // Hidden: this fork installs the DLSS 5 add-on only.
+                if false {
                 if let Some(s) = &ok_status {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -4411,9 +4407,14 @@ impl eframe::App for App {
                         }
                     });
                 }
+                }
 
                 // ── actions ───────────────────────────────────────
-                let can_run = ok_status.is_some() && problems.is_empty() && !self.running;
+                let can_run = ok_status
+                    .as_ref()
+                    .is_some_and(|s| setup::unsupported_reason(s).is_none())
+                    && problems.is_empty()
+                    && !self.running;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let install = egui::Button::new(RichText::new("Install DLSS 5").font(t::plex_semibold(14.0)).color(t::BG))
@@ -4432,6 +4433,7 @@ impl eframe::App for App {
                     if ui.add_enabled(ok_status.is_some() && !self.running, remove).clicked() {
                         self.confirm_remove = true;
                     }
+                    if false {
                     let diag = egui::Button::new(
                         RichText::new("Diagnose").font(t::plex_medium(13.0)).color(t::TEXT_OFF),
                     )
@@ -4502,6 +4504,7 @@ impl eframe::App for App {
                                 }
                             }
                         }
+                    }
                     }
                 });
                 // The status line used to sit in a right-to-left layout on the
@@ -4665,10 +4668,10 @@ impl eframe::App for App {
                 }
 
                 ui.label(RichText::new(
-                    "After install, in game: press Home for the ReShade overlay, open the DLSS 5 Neural Rendering panel and enable it. \
-                     Keep MSAA/SSAA off. Check dlss5-feed.log next to the exe for 'feature ready'. \
-                     Optional TRAA (LUMENITE: TRAA): keep it BELOW DLSS 5 Feed; Edge Detection=Geometric + Protect UI/text on — \
-                     re-run install to patch TRAA if UI still smears.")
+                    "After install, in game: press Home for the ReShade overlay, open Add-ons, \
+                     then DLSS 5 Neural Rendering, and enable it. F6 turns it off and on. \
+                     Keep the game's MSAA/SSAA off. On a game with its own DLSS the Home tab \
+                     saying no effect files is normal.")
                     .font(t::plex(11.0)).color(t::TEXT_DIM));
                     });
             });
@@ -4764,7 +4767,7 @@ mod tests {
         let mut st = stub_status(Mode::Native, Api::Dx11);
         st.opti = true;
         st.dlssnr = true;
-        assert!(st.complete());
+        assert!(!st.complete());
         let tiles = tiles_for(Some(&st), Engine::Opti, false, false, false);
         let missing: Vec<&str> = tiles
             .iter()

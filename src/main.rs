@@ -209,6 +209,23 @@ error: {e:#}"
             std::process::exit(1);
         }
     }
+    if args.iter().any(|a| {
+        a.starts_with("--engine=")
+            || a == "--opti"
+            || a == "--aio"
+            || a == "--upstream"
+            || a == "--rtxmfg"
+            || a == "--ampere-mfg"
+            || a == "--next-setup"
+            || a.starts_with("--consumer=")
+            || a == "--mode=feeder"
+    }) {
+        attach_parent_console();
+        eprintln!(
+            "error: this fork only installs ReShade + the RenoDX DLSS 5 add-on. Drop --engine=, --consumer=, --upstream, --rtxmfg, --ampere-mfg, --next-setup and --mode=feeder."
+        );
+        std::process::exit(1);
+    }
     if args.iter().any(|a| a == "--next-setup")
         && args.iter().any(|a| {
             a.starts_with("--engine=")

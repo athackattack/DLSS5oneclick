@@ -791,6 +791,7 @@ pub fn compat_layer(_exe: &Path) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 mod reg {
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
