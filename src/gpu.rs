@@ -113,7 +113,7 @@ impl Tier {
             Tier::Rtx40 => "RTX 40 · patched build, moderate cost",
             Tier::Rtx2030 => "RTX 20/30 · FP16 path, heavy cost",
             Tier::NvidiaNoTensor => "no tensor cores",
-            Tier::Amd => "AMD RX 7000/9000 · AMDNR build, heavy cost",
+            Tier::Amd => "AMD · no NGX",
             Tier::NotNvidia => "not NVIDIA",
             Tier::Unknown => "GPU unknown",
         }
@@ -121,7 +121,7 @@ impl Tier {
     pub fn can_run(self) -> bool {
         matches!(
             self,
-            Tier::Rtx50 | Tier::Rtx40 | Tier::Rtx2030 | Tier::Amd | Tier::Unknown
+            Tier::Rtx50 | Tier::Rtx40 | Tier::Rtx2030 | Tier::Unknown
         )
     }
 }

@@ -1309,6 +1309,7 @@ pub fn mode_override() -> Option<Mode> {
 }
 
 /// GUI dropdown / `--mode=`: same switch as the environment variable.
+#[allow(dead_code)]
 pub fn set_mode_override(m: Option<Mode>) {
     match m {
         Some(Mode::Feeder) => std::env::set_var(MODE_ENV, "feeder"),
@@ -1383,11 +1384,9 @@ impl GameStatus {
     /// Indiana Jones and the Great Circle, which worked until 0.11.8).
     pub fn reshade_engine_problem(&self) -> Option<String> {
         (self.api == Api::Vulkan).then(|| {
-            "This is a Vulkan game, so the ReShade engine cannot reach it: ReShade hooks \
-             Vulkan through a registered layer, not through the dxgi.dll installed beside \
-             the exe, and nothing here would ever load. Use the OptiScaler engine, which \
-             does cover Vulkan. To use ReShade anyway, run its own setup, point it at this \
-             exe and choose Vulkan, then follow DLSS5-Feeder's Vulkan instructions."
+            "This is a Vulkan game, so ReShade cannot reach it from a dxgi.dll beside \
+             the exe. This tool installs ReShade that way, so Vulkan games are not \
+             supported."
                 .to_owned()
         })
     }
@@ -1443,47 +1442,14 @@ impl GameStatus {
         self.gpu.as_ref().is_some_and(|(_, t)| *t == gpu::Tier::Amd)
     }
     pub fn complete(&self) -> bool {
-        // The AIO is its own consumer on either kind of game: ReShade, the
-        // add-on, the model, and NVIDIA's DLSS runtime beside it.
-        if self.aio && !self.opti {
-            return self.reshade && self.dlssnr && self.dlss;
-        }
-        // Nothing else belongs to this setup: the one DLL is all of it.
-        if self.rtxmfg {
-            return true;
-        }
-        // RTX Encore: its DLL, and NVIDIA's model beside it for Neural Rendering.
-        if self.encore {
-            return self.dlssnr;
-        }
-        // ReShade and the one add-on.
-        if self.mfg_only {
-            return self.reshade;
-        }
-        match self.mode {
-            Mode::Feeder => {
-                self.reshade
-                    && self.headers
-                    && self.feeder
-                    && self.lumenite
-                    && self.dlss5_addon
-                    && self.dlssnr
-                    && self.dlss
-                    && (!self.uses_host() || (self.host_exe && self.host_reshade))
-            }
-            Mode::Native => {
-                // Any neural consumer counts: the RenoDX DLSS 5 add-on,
-                // ShortFuse's, or the experimental Neural Upstream one. Only
-                // the DLSS 5 add-on needs the bridge in a DX11 game; ShortFuse's
-                // hooks D3D11's NGX calls itself.
-                (self.opti && (self.dlssnr || self.amd()))
-                    || (self.reshade && self.sf && self.dlssnr)
-                    || (self.reshade
-                        && (self.dlss5_addon || self.upstream)
-                        && self.dlssnr
-                        && (!self.needs_bridge() || self.bridge))
-            }
-        }
+        // This fork's finished setup is ReShade + the RenoDX DLSS 5 add-on +
+        // the model. Other engines, and games with no DLSS of their own, are
+        // not a finished install here.
+        self.mode == Mode::Native
+            && self.reshade
+            && self.dlss5_addon
+            && self.dlssnr
+            && (!self.needs_bridge() || self.bridge)
     }
 }
 
@@ -1593,7 +1559,7 @@ pub fn inspect(exe: &Path) -> Result<GameStatus> {
     if let Some((g, t)) = &gpu {
         if !t.can_run() && !skip_gpu {
             problems.push(format!(
-                "GPU is {} ({}): the DLSS 5 model runs on NVIDIA RTX only (it needs tensor cores and NGX). \
+                "GPU is {} ({}): the RenoDX DLSS 5 add-on runs on NVIDIA RTX only (it needs tensor cores and NGX). \
                  Misdetected, or running through Remote Desktop? Tick the box below, or set {}=1.",
                 g.name,
                 t.label(),
@@ -3141,6 +3107,9 @@ mod tests {
         st.dlssnr = true;
         assert!(!st.complete());
         st.upstream = true;
+        // This fork counts only the RenoDX DLSS 5 add-on as the consumer.
+        assert!(!st.complete());
+        st.dlss5_addon = true;
         assert!(st.complete());
     }
 
@@ -3149,21 +3118,14 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         let exe = make_pe(&d.join("game.exe"), PE_X64);
+        // The game's own DLSS runtime, with no marker from this tool.
+        fs::write(d.join(DLSS_DLL), b"x").unwrap();
         make_reshade_dll(&d.join("dxgi.dll"));
-        let sh = d.join("reshade-shaders").join("Shaders");
-        let tx = d.join("reshade-shaders").join("Textures");
-        fs::create_dir_all(&sh).unwrap();
-        fs::create_dir_all(&tx).unwrap();
-        for f in [FEEDER_ADDON, DLSS5_ADDON, DLSSNR_DLL, DLSS_DLL] {
-            fs::write(d.join(f), b"x").unwrap();
-        }
-        for h in RESHADE_HEADERS {
-            fs::write(sh.join(h), "// header").unwrap();
-        }
-        fs::write(sh.join(FEEDER_FX), "technique DLSS5_Feed {}").unwrap();
-        fs::write(sh.join(LUMENITE_KERNEL_FX), "technique Lumenite_Kernel {}").unwrap();
-        fs::write(tx.join(LUMENITE_BLUENOISE), b"png").unwrap();
-        assert!(inspect(&exe).unwrap().complete());
+        fs::write(d.join(DLSS5_ADDON), b"x").unwrap();
+        fs::write(d.join(DLSSNR_DLL), b"x").unwrap();
+        let st = inspect(&exe).unwrap();
+        assert_eq!(st.mode, Mode::Native);
+        assert!(st.complete());
     }
 
     #[test]

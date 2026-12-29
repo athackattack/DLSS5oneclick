@@ -4400,6 +4400,19 @@ pub fn run_all_with(
     if !st.problems.is_empty() {
         bail!("{}", st.problems.join("\n"));
     }
+    if engine != Engine::ReShade {
+        bail!(
+            "This tool only installs ReShade + the RenoDX DLSS 5 add-on. Other engines are not part of this fork."
+        );
+    }
+    if upstream {
+        bail!("Neural Upstream is not part of this fork. Install uses the RenoDX DLSS 5 add-on.");
+    }
+    if let Some(why) = crate::setup::unsupported_reason(&st) {
+        bail!("{why}");
+    }
+    // Always the DLSS 5 add-on, never ShortFuse or a hand-picked consumer.
+    std::env::set_var(CONSUMER_ENV, "dlss5");
     if engine != Engine::Mfg && rtxmfg_with_env() && (ada_mfg() == "true" || ampere_mfg()) {
         bail!(
             "Universal RTXMFG and the OptiScaler build's own RTX 20/30/40 multi-frame generation unlock cannot run together; untick one of them."
@@ -5050,7 +5063,8 @@ mod tests {
         st.dlssnr = false;
         assert!(!st.complete());
         st.dlssnr = true;
-        assert!(st.complete());
+        // This fork's finished setup is ReShade + the DLSS 5 add-on, not Encore.
+        assert!(!st.complete());
         // Pinned model hash is a full SHA-256.
         assert_eq!(ENCORE_MODEL_SHA256.len(), 64);
         let re = Regex::new(&format!("^{ENCORE_ASSET}$")).unwrap();
@@ -5119,7 +5133,8 @@ Dxgi=auto
             },
             crate::gpu::Tier::Amd,
         ));
-        assert!(st.complete());
+        // OptiScaler / AMDNR is not this fork's finished setup.
+        assert!(!st.complete());
     }
 
     /// An installed AMDNR build is finished without NVIDIA's model DLL, which
@@ -6446,7 +6461,7 @@ RestoreComputeSignature=true
         )
         .unwrap_err();
         assert!(
-            format!("{e:#}").contains("needs a game with DLSS of its own"),
+            format!("{e:#}").contains("Neural Upstream is not part of this fork"),
             "{e:#}"
         );
     }
@@ -6483,7 +6498,7 @@ RestoreComputeSignature=true
             &|_, _, _, _, _| {},
         )
         .unwrap_err();
-        assert!(err.to_string().contains("own DLSS"));
+        assert!(err.to_string().contains("only installs ReShade"));
     }
 
     #[test]
@@ -6691,7 +6706,7 @@ RestoreComputeSignature=true
             &|_, _, _, _, _| {},
         )
         .unwrap_err();
-        assert!(err.to_string().contains("64-bit only"));
+        assert!(err.to_string().contains("only installs ReShade"));
     }
 
     #[test]
@@ -6711,7 +6726,7 @@ RestoreComputeSignature=true
             &|_, _, _, _, _| {},
         )
         .unwrap_err();
-        assert!(err.to_string().contains("64-bit only"));
+        assert!(err.to_string().contains("only installs ReShade"));
     }
 
     /// The AIO is the whole consumer: no Feeder, no RenoDX add-on; the model
@@ -6794,7 +6809,7 @@ RestoreComputeSignature=true
             &|_, _, _, _, _| {},
         )
         .unwrap_err();
-        assert!(err.to_string().contains("64-bit only"));
+        assert!(err.to_string().contains("only installs ReShade"));
     }
 
     #[test]
